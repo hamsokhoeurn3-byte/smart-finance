@@ -1,0 +1,303 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model account {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  type      String   @default("CASH")
+  balance   Decimal  @default(0.00) @db.Decimal(14, 2)
+  currency  String   @default("USD")
+  createdAt DateTime @default(now())
+  user      user     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "Account_userId_idx")
+}
+
+model budget {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String   @db.VarChar(50)
+  amount    Decimal  @db.Decimal(14, 2)
+  spent     Decimal  @default(0.00) @db.Decimal(14, 2)
+  month     Int
+  year      Int
+  createdAt DateTime @default(now())
+  user      user     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, name, month, year], map: "Budget_userId_name_month_year_key")
+  @@index([userId], map: "Budget_userId_idx")
+}
+
+model category {
+  id       String        @id @default(cuid())
+  name     String
+  type     category_type
+  isSystem Boolean       @default(true)
+  transactions transaction[]
+
+  @@unique([name, type], map: "Category_name_type_key")
+}
+
+model transaction {
+  id          String             @id @default(cuid())
+  userId      String
+  categoryId  String?
+  type        transaction_type
+  status      transaction_status @default(COMPLETED)
+  amount      Decimal            @db.Decimal(14, 2)
+  description String?
+  occurredAt  DateTime           @default(now())
+  createdAt   DateTime           @default(now())
+  user        user               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category    category?          @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+
+  @@index([categoryId], map: "Transaction_categoryId_fkey")
+  @@index([userId, occurredAt], map: "Transaction_userId_occurredAt_idx")
+}
+
+model user {
+  id                  String                @id @default(cuid())
+  name                String
+  email               String                @unique(map: "User_email_key")
+  passwordHash        String
+  role                user_role             @default(USER)
+  status              user_status           @default(ACTIVE)
+  suspendedAt         DateTime?
+  currency            String                @default("USD")
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  transactions        transaction[]
+  budgets             budget[]
+  accounts            account[]
+  blogPosts           BlogPost[]
+  subscriptions       UserSubscription[]
+  payments            Payment[]
+  subscriptionHistory SubscriptionHistory[]
+  adminAuditLogs      AdminAuditLog[]
+
+  @@index([status], map: "User_status_idx")
+}
+
+model SystemSetting {
+  key         String   @id @db.VarChar(80)
+  value       String   @db.LongText
+  updatedById String?  @db.VarChar(191)
+  updatedAt   DateTime @updatedAt
+}
+
+model AdminAuditLog {
+  id           String   @id @default(cuid())
+  actorId      String?  @db.VarChar(191)
+  action       String   @db.VarChar(80)
+  targetType   String   @db.VarChar(50)
+  targetId     String?  @db.VarChar(191)
+  summary      String   @db.VarChar(255)
+  metadataJson String?  @db.LongText
+  createdAt    DateTime @default(now())
+  actor        user?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt], map: "AdminAuditLog_createdAt_idx")
+  @@index([actorId], map: "AdminAuditLog_actorId_idx")
+  @@index([targetType, targetId], map: "AdminAuditLog_target_idx")
+}
+
+model SubscriptionPlan {
+  id                String             @id @default(cuid())
+  slug              String             @unique(map: "SubscriptionPlan_slug_key") @db.VarChar(60)
+  name              String             @unique(map: "SubscriptionPlan_name_key") @db.VarChar(80)
+  description       String             @db.VarChar(255)
+  monthlyPrice      Decimal            @db.Decimal(10, 2)
+  yearlyPrice       Decimal            @db.Decimal(10, 2)
+  currency          String             @default("USD") @db.VarChar(10)
+  isPopular         Boolean            @default(false)
+  isActive          Boolean            @default(true)
+  sortOrder         Int                @default(0)
+  maxAccounts       Int?
+  maxMonthlyBudgets Int?
+  maxTeamMembers    Int?
+  featuresJson      String             @db.LongText
+  entitlementsJson  String?            @db.LongText
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  subscriptions     UserSubscription[]
+  payments          Payment[]
+
+  @@index([isActive, sortOrder], map: "SubscriptionPlan_active_order_idx")
+}
+
+model UserSubscription {
+  id              String                @id @default(cuid())
+  userId          String
+  planId          String
+  billingInterval BillingInterval       @default(MONTHLY)
+  status          SubscriptionStatus    @default(PENDING_APPROVAL)
+  // For paid plans only: true ONLY after verified payment or authorized admin approval.
+  // Free plans are ACTIVE with paymentVerified = false and require no Payment record.
+  paymentVerified Boolean               @default(false)
+  grantType       SubscriptionGrantType @default(STANDARD)
+  approvedById    String?               @db.VarChar(191)
+  approvedAt      DateTime?
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  cancelledAt     DateTime?
+  notes           String?               @db.VarChar(255)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  user            user                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan            SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  payments        Payment[]
+  history         SubscriptionHistory[]
+
+  @@index([userId, status], map: "UserSubscription_userId_status_idx")
+  @@index([planId], map: "UserSubscription_planId_idx")
+}
+
+model Payment {
+  id              String            @id @default(cuid())
+  userId          String
+  subscriptionId  String?
+  planId          String
+  billingInterval BillingInterval   @default(MONTHLY)
+  amount          Decimal           @db.Decimal(10, 2)
+  currency        String            @default("USD") @db.VarChar(10)
+  provider        PaymentProvider   @default(MANUAL)
+  status          PaymentStatus     @default(PENDING)
+  idempotencyKey  String?           @unique(map: "Payment_idempotencyKey_key") @db.VarChar(100)
+  providerTxId    String?           @db.VarChar(120)
+  providerPayload String?           @db.LongText
+  verifiedAt      DateTime?
+  recordedById    String?           @db.VarChar(191)
+  notes           String?           @db.VarChar(255)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  user            user              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription    UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  plan            SubscriptionPlan  @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([provider, providerTxId], map: "Payment_provider_providerTxId_key")
+  @@index([userId, status], map: "Payment_userId_status_idx")
+  @@index([subscriptionId], map: "Payment_subscriptionId_idx")
+  @@index([status, createdAt], map: "Payment_status_createdAt_idx")
+}
+
+model SubscriptionHistory {
+  id             String            @id @default(cuid())
+  userId         String
+  subscriptionId String?
+  fromPlanId     String?           @db.VarChar(191)
+  toPlanId       String?           @db.VarChar(191)
+  action         String            @db.VarChar(60)
+  actorId        String?           @db.VarChar(191)
+  reason         String?           @db.VarChar(255)
+  createdAt      DateTime          @default(now())
+  user           user              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription   UserSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt], map: "SubscriptionHistory_userId_createdAt_idx")
+  @@index([subscriptionId], map: "SubscriptionHistory_subscriptionId_idx")
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  CANCELLED
+  EXPIRED
+}
+
+enum SubscriptionGrantType {
+  STANDARD
+  PAYMENT_VERIFIED
+  ADMIN_GRANTED
+}
+
+enum PaymentProvider {
+  MANUAL
+  ABA_PAYWAY
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  REFUNDED
+}
+
+model BlogCategory {
+  id          String     @id @default(cuid())
+  name        String     @unique(map: "BlogCategory_name_key") @db.VarChar(120)
+  slug        String     @unique(map: "BlogCategory_slug_key") @db.VarChar(140)
+  description String?    @db.VarChar(255)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  posts       BlogPost[]
+}
+
+model BlogPost {
+  id                 String         @id @default(cuid())
+  title              String         @db.VarChar(200)
+  slug               String         @unique(map: "BlogPost_slug_key") @db.VarChar(220)
+  excerpt            String         @db.VarChar(500)
+  content            String         @db.LongText
+  featuredImage      String?        @db.VarChar(500)
+  categoryId         String
+  authorId           String?
+  authorName         String         @db.VarChar(120)
+  status             BlogPostStatus @default(DRAFT)
+  isFeatured         Boolean        @default(false)
+  readingTimeMinutes Int            @default(3)
+  seoTitle           String?        @db.VarChar(200)
+  seoDescription     String?        @db.VarChar(320)
+  publishedAt        DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  category           BlogCategory   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  author             user?          @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([status, publishedAt], map: "BlogPost_status_publishedAt_idx")
+  @@index([categoryId], map: "BlogPost_categoryId_idx")
+  @@index([isFeatured, status], map: "BlogPost_isFeatured_status_idx")
+  @@index([authorId], map: "BlogPost_authorId_idx")
+}
+
+enum BlogPostStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum category_type {
+  INCOME
+  EXPENSE
+}
+
+enum transaction_type {
+  INCOME
+  EXPENSE
+}
+
+enum transaction_status {
+  COMPLETED
+  PENDING
+  CANCELLED
+}
+
+enum user_role {
+  USER
+  ADMIN
+}
+
+enum user_status {
+  ACTIVE
+  SUSPENDED
+}
