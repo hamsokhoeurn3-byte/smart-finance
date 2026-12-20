@@ -16,6 +16,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/pricing`, lastModified: new Date(), priority: 0.8 },
     { url: `${baseUrl}/contact`, lastModified: new Date(), priority: 0.7 },
     { url: `${baseUrl}/blog`, lastModified: new Date(), priority: 0.9 },
+    { url: `${baseUrl}/faq`, lastModified: new Date(), priority: 0.7 },
+    { url: `${baseUrl}/help`, lastModified: new Date(), priority: 0.7 },
+    { url: `${baseUrl}/privacy`, lastModified: new Date(), priority: 0.5 },
+    { url: `${baseUrl}/terms`, lastModified: new Date(), priority: 0.5 },
+    { url: `${baseUrl}/cookies`, lastModified: new Date(), priority: 0.5 },
   ];
 
   try {
