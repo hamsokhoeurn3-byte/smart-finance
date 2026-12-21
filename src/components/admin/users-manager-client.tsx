@@ -2,7 +2,18 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Loader2, Search, Shield, UserCheck, UserX } from "lucide-react";
+import {
+  ArrowUpDown,
+  Loader2,
+  Search,
+  Shield,
+  UserCheck,
+  UserX,
+} from "lucide-react";
+import {
+  UserChangePlanModal,
+  type PlanOptionItem,
+} from "@/components/admin/user-change-plan-modal";
 
 export interface AdminUserListItem {
   id: string;
@@ -11,9 +22,14 @@ export interface AdminUserListItem {
   role: "USER" | "ADMIN";
   status: "ACTIVE" | "SUSPENDED";
   createdAt: string;
+  subscriptionId: string | null;
+  currentPlanId: string | null;
   currentPlan: string;
   currentPlanSlug: string | null;
   subscriptionStatus: string;
+  billingInterval: "MONTHLY" | "YEARLY" | null;
+  subscriptionExpiresAt: string | null;
+  grantType: "STANDARD" | "PAYMENT_VERIFIED" | "ADMIN_GRANTED" | null;
   accountCount: number;
   transactionCount: number;
 }
@@ -24,10 +40,12 @@ export function UsersManagerClient({
   currentAdminId,
 }: {
   initialUsers: AdminUserListItem[];
-  plans: Array<{ slug: string; name: string }>;
+  plans: PlanOptionItem[];
   currentAdminId: string;
 }) {
   const [users, setUsers] = useState<AdminUserListItem[]>(initialUsers);
+  const [changePlanTarget, setChangePlanTarget] =
+    useState<AdminUserListItem | null>(null);
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
@@ -279,6 +297,9 @@ export function UsersManagerClient({
                       </p>
                       <p className="text-[11px] text-slate-400">
                         {u.subscriptionStatus}
+                        {u.subscriptionExpiresAt
+                          ? ` · Exp ${new Date(u.subscriptionExpiresAt).toLocaleDateString()}`
+                          : ""}
                       </p>
                     </td>
                     <td className="px-4 py-3.5 font-semibold text-slate-700">
@@ -288,7 +309,7 @@ export function UsersManagerClient({
                       {new Date(u.createdAt).toLocaleDateString()}
                     </td>
                     <td className="px-5 py-3.5 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                         <Link
                           href={`/admin/users/${u.id}`}
                           className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
@@ -339,6 +360,15 @@ export function UsersManagerClient({
                             </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          disabled={busyId === u.id}
+                          onClick={() => setChangePlanTarget(u)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-violet-50/50 px-2.5 py-1 text-[11px] font-semibold text-violet-700 hover:bg-violet-100/70"
+                        >
+                          <ArrowUpDown className="h-3 w-3" />
+                          Change Plan
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -372,6 +402,24 @@ export function UsersManagerClient({
             Next
           </button>
         </div>
+      )}
+      {/* Change Plan Modal */}
+      {changePlanTarget && (
+        <UserChangePlanModal
+          target={changePlanTarget}
+          plans={plans}
+          onClose={() => setChangePlanTarget(null)}
+          onSuccess={(snapshot, message) => {
+            const targetId = changePlanTarget.id;
+            setUsers((prev) =>
+              prev.map((item) =>
+                item.id === targetId ? { ...item, ...snapshot } : item
+              )
+            );
+            setChangePlanTarget(null);
+            setNotice({ type: "success", text: message });
+          }}
+        />
       )}
     </div>
   );

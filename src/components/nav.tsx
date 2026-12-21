@@ -8,10 +8,12 @@ import {
   ArrowLeftRight,
   PieChart,
   CreditCard,
+  FileBarChart2,
   Settings,
   ShieldCheck,
   FileText,
   Sparkles,
+  Store,
   BadgeCheck,
   LogOut,
   Menu,
@@ -237,6 +239,7 @@ export function PublicNav() {
 
 const APP_NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/reports", label: "Reports", icon: FileBarChart2 },
   { href: "/transactions", label: "Transactions", icon: ArrowLeftRight },
   { href: "/budgets", label: "Budgets", icon: PieChart },
   { href: "/accounts", label: "Accounts", icon: CreditCard },
@@ -246,83 +249,145 @@ const APP_NAV_ITEMS = [
 
 export function AppNav({ name, role }: { name: string; role: string }) {
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const navLinks = (
+    <nav className="mt-6 grid gap-1.5 text-sm md:mt-8">
+      <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+        Personal Finance
+      </p>
+      {APP_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+        const active = pathname === href;
+        return (
+          <Link
+            key={href}
+            href={href}
+            onClick={() => setMobileOpen(false)}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
+              active
+                ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <Icon className="h-4 w-4 shrink-0" />
+            <span>{label}</span>
+          </Link>
+        );
+      })}
+
+      <div className="mt-4 border-t border-slate-800 pt-4">
+        <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-widest text-slate-500">
+          Business Workspace
+        </p>
+        <Link
+          href="/business"
+          onClick={() => setMobileOpen(false)}
+          className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
+            pathname === "/business" || pathname.startsWith("/business/")
+              ? "bg-emerald-600/20 text-emerald-300 ring-1 ring-inset ring-emerald-500/40"
+              : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+          }`}
+        >
+          <Store className="h-4 w-4 shrink-0" />
+          <span>Shop Workspace</span>
+        </Link>
+      </div>
+
+      {role === "ADMIN" && (
+        <>
+          <Link
+            href="/admin"
+            onClick={() => setMobileOpen(false)}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
+              pathname === "/admin"
+                ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>Admin panel</span>
+          </Link>
+          <Link
+            href="/admin/blog"
+            onClick={() => setMobileOpen(false)}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
+              pathname.startsWith("/admin/blog")
+                ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <FileText className="h-4 w-4 shrink-0" />
+            <span>Blog management</span>
+          </Link>
+          <Link
+            href="/admin/plans"
+            onClick={() => setMobileOpen(false)}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
+              pathname.startsWith("/admin/plans")
+                ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
+                : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+            }`}
+          >
+            <Sparkles className="h-4 w-4 shrink-0" />
+            <span>Plan management</span>
+          </Link>
+        </>
+      )}
+
+      <form
+        action="/api/auth/logout"
+        method="post"
+        className="mt-6 border-t border-slate-800 pt-4"
+      >
+        <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left font-medium text-rose-300 transition-colors hover:bg-rose-950/50 hover:text-rose-200">
+          <LogOut className="h-4 w-4 shrink-0" />
+          <span>Sign out</span>
+        </button>
+      </form>
+    </nav>
+  );
 
   return (
-    <aside className="w-full shrink-0 bg-slate-950 p-5 text-white md:min-h-screen md:w-64">
-      <Link
-        href="/dashboard"
-        className="group flex items-center"
-      >
-        <BrandLogo variant="dark" />
-      </Link>
-      <p className="mt-2.5 truncate text-xs text-slate-400">
-        {name} · <span className="text-indigo-400">{role}</span>
-      </p>
-
-      <nav className="mt-8 grid gap-1.5 text-sm">
-        {APP_NAV_ITEMS.map(({ href, label, icon: Icon }) => {
-          const active = pathname === href;
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
-                active
-                  ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
-                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-              }`}
-            >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span>{label}</span>
-            </Link>
-          );
-        })}
-
-        {role === "ADMIN" && (
-          <>
-            <Link
-              href="/admin"
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
-                pathname === "/admin"
-                  ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
-                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-              }`}
-            >
-              <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>Admin panel</span>
-            </Link>
-            <Link
-              href="/admin/blog"
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
-                pathname.startsWith("/admin/blog")
-                  ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
-                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-              }`}
-            >
-              <FileText className="h-4 w-4 shrink-0" />
-              <span>Blog management</span>
-            </Link>
-            <Link
-              href="/admin/plans"
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 font-medium transition-all duration-150 ${
-                pathname.startsWith("/admin/plans")
-                  ? "bg-indigo-600/20 text-indigo-300 ring-1 ring-inset ring-indigo-500/40"
-                  : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-              }`}
-            >
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>Plan management</span>
-            </Link>
-          </>
-        )}
-
-        <form action="/api/auth/logout" method="post" className="mt-6 border-t border-slate-800 pt-4">
-          <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left font-medium text-rose-300 transition-colors hover:bg-rose-950/50 hover:text-rose-200">
-            <LogOut className="h-4 w-4 shrink-0" />
-            <span>Sign out</span>
+    <>
+      {/* Sticky Mobile Top Header & Drawer */}
+      <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 px-4 py-3 text-white backdrop-blur-md md:hidden">
+        <div className="flex items-center justify-between gap-3">
+          <Link
+            href="/dashboard"
+            onClick={() => setMobileOpen(false)}
+            className="group flex items-center"
+          >
+            <BrandLogo variant="dark" />
+          </Link>
+          <button
+            type="button"
+            aria-label="Toggle app menu"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-800 text-slate-200 hover:bg-slate-900"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
-        </form>
-      </nav>
-    </aside>
+        </div>
+        {mobileOpen && (
+          <div className="mt-3 max-h-[80vh] overflow-y-auto border-t border-slate-800 pb-2">
+            <p className="mt-3 truncate text-xs text-slate-400">
+              {name} · <span className="text-indigo-400">{role}</span>
+            </p>
+            {navLinks}
+          </div>
+        )}
+      </header>
+
+      {/* Sticky Desktop Sidebar */}
+      <aside className="hidden shrink-0 flex-col border-r border-slate-800/80 bg-slate-950 p-5 text-white md:sticky md:top-0 md:flex md:h-screen md:w-64 md:overflow-y-auto">
+        <Link href="/dashboard" className="group flex items-center">
+          <BrandLogo variant="dark" />
+        </Link>
+        <p className="mt-2.5 truncate text-xs text-slate-400">
+          {name} · <span className="text-indigo-400">{role}</span>
+        </p>
+        {navLinks}
+      </aside>
+    </>
   );
 }

@@ -6,3 +6,4 @@ node_modules
 generated
 coverage
 *.tsbuildinfo
+LOCAL_ACCOUNTS.md

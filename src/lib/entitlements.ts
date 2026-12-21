@@ -7,7 +7,8 @@ export type ImplementedFeatureKey =
   | "monthlyReports"
   | "csvExport"
   | "advancedAnalytics"
-  | "prioritySupport";
+  | "prioritySupport"
+  | "businessWorkspace";
 
 export type UpcomingFeatureKey =
   | "savingsGoals"
@@ -29,6 +30,7 @@ const DEFAULT_ENTITLEMENTS: PlanEntitlements = {
     csvExport: false,
     advancedAnalytics: false,
     prioritySupport: false,
+    businessWorkspace: false,
   },
   upcoming: {
     savingsGoals: false,
@@ -46,14 +48,28 @@ const FEATURE_MIN_PLAN_LABEL: Record<ImplementedFeatureKey, string> = {
   csvExport: "Plus",
   advancedAnalytics: "Pro",
   prioritySupport: "Pro",
+  businessWorkspace: "Business",
 };
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
-export function parseEntitlements(raw: string | null | undefined): PlanEntitlements {
-  if (!raw) return DEFAULT_ENTITLEMENTS;
+export function parseEntitlements(
+  raw: string | null | undefined,
+  planSlug?: string | null
+): PlanEntitlements {
+  const defaultBusinessAccess = planSlug?.toLowerCase() === "business";
+  if (!raw) {
+    return {
+      ...DEFAULT_ENTITLEMENTS,
+      implemented: {
+        ...DEFAULT_ENTITLEMENTS.implemented,
+        businessWorkspace: defaultBusinessAccess,
+      },
+    };
+  }
   try {
     const parsed = JSON.parse(raw) as Partial<PlanEntitlements>;
+    const explicitBusinessWorkspace = parsed.implemented?.businessWorkspace;
     return {
       implemented: {
         basicDashboard: Boolean(parsed.implemented?.basicDashboard),
@@ -62,6 +78,10 @@ export function parseEntitlements(raw: string | null | undefined): PlanEntitleme
         csvExport: Boolean(parsed.implemented?.csvExport),
         advancedAnalytics: Boolean(parsed.implemented?.advancedAnalytics),
         prioritySupport: Boolean(parsed.implemented?.prioritySupport),
+        businessWorkspace:
+          typeof explicitBusinessWorkspace === "boolean"
+            ? explicitBusinessWorkspace
+            : defaultBusinessAccess,
       },
       upcoming: {
         savingsGoals: Boolean(parsed.upcoming?.savingsGoals),
@@ -72,7 +92,13 @@ export function parseEntitlements(raw: string | null | undefined): PlanEntitleme
       },
     };
   } catch {
-    return DEFAULT_ENTITLEMENTS;
+    return {
+      ...DEFAULT_ENTITLEMENTS,
+      implemented: {
+        ...DEFAULT_ENTITLEMENTS.implemented,
+        businessWorkspace: defaultBusinessAccess,
+      },
+    };
   }
 }
 
@@ -132,7 +158,10 @@ export async function getActiveSubscription(
       ok: true as const,
       subscription: activeSub,
       plan: activeSub.plan,
-      entitlements: parseEntitlements(activeSub.plan.entitlementsJson),
+      entitlements: parseEntitlements(
+        activeSub.plan.entitlementsJson,
+        activeSub.plan.slug
+      ),
     };
   }
 

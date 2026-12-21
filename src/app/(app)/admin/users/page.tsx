@@ -21,12 +21,15 @@ export default async function AdminUsersPage() {
         status: true,
         createdAt: true,
         subscriptions: {
-          where: { status: { in: ["ACTIVE", "PENDING_APPROVAL"] } },
           orderBy: { createdAt: "desc" },
-          take: 1,
+          take: 5,
           select: {
+            id: true,
             status: true,
-            plan: { select: { name: true, slug: true } },
+            billingInterval: true,
+            expiresAt: true,
+            grantType: true,
+            plan: { select: { id: true, name: true, slug: true } },
           },
         },
         _count: { select: { accounts: true, transactions: true } },
@@ -34,28 +37,57 @@ export default async function AdminUsersPage() {
     }),
     prisma.subscriptionPlan.findMany({
       orderBy: { sortOrder: "asc" },
-      select: { slug: true, name: true },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        monthlyPrice: true,
+        yearlyPrice: true,
+        isActive: true,
+      },
     }),
   ]);
 
-  const initialUsers: AdminUserListItem[] = rawUsers.map((u) => ({
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    role: u.role,
-    status: u.status,
-    createdAt: u.createdAt.toISOString(),
-    currentPlan: u.subscriptions[0]?.plan.name ?? "None",
-    currentPlanSlug: u.subscriptions[0]?.plan.slug ?? null,
-    subscriptionStatus: u.subscriptions[0]?.status ?? "NONE",
-    accountCount: u._count.accounts,
-    transactionCount: u._count.transactions,
+  const initialUsers: AdminUserListItem[] = rawUsers.map((u) => {
+    const primarySub =
+      u.subscriptions.find((s) => s.status === "ACTIVE") ??
+      u.subscriptions[0] ??
+      null;
+    return {
+      id: u.id,
+      name: u.name,
+      email: u.email,
+      role: u.role,
+      status: u.status,
+      createdAt: u.createdAt.toISOString(),
+      subscriptionId: primarySub?.id ?? null,
+      currentPlanId: primarySub?.plan.id ?? null,
+      currentPlan: primarySub?.plan.name ?? "None",
+      currentPlanSlug: primarySub?.plan.slug ?? null,
+      subscriptionStatus: primarySub?.status ?? "NONE",
+      billingInterval: primarySub?.billingInterval ?? null,
+      subscriptionExpiresAt: primarySub?.expiresAt
+        ? primarySub.expiresAt.toISOString()
+        : null,
+      grantType: primarySub?.grantType ?? null,
+      accountCount: u._count.accounts,
+      transactionCount: u._count.transactions,
+    };
+  });
+
+  const serializedPlans = plans.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    monthlyPrice: Number(p.monthlyPrice),
+    yearlyPrice: Number(p.yearlyPrice),
+    isActive: p.isActive,
   }));
 
   return (
     <UsersManagerClient
       initialUsers={initialUsers}
-      plans={plans}
+      plans={serializedPlans}
       currentAdminId={admin.id}
     />
   );

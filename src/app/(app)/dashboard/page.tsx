@@ -15,6 +15,8 @@ import {
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { getActiveSubscription } from "@/lib/entitlements";
+import { getAuthorizedAdvancedDashboard } from "@/lib/advanced-dashboard";
+import { AdvancedDashboardSection } from "@/components/app/advanced-dashboard-section";
 import { AnimatedCounter, Reveal } from "@/components/motion";
 
 export default async function Dashboard() {
@@ -29,10 +31,9 @@ export default async function Dashboard() {
     rows,
     totals,
     accounts,
-    expensesWithCategory,
-    budgets,
     currentMonthBudgetCount,
     activeSubResult,
+    advancedDashboardResult,
   ] = await Promise.all([
     prisma.transaction.findMany({
       where: { userId: user.id, status: "COMPLETED" },
@@ -49,19 +50,11 @@ export default async function Dashboard() {
       where: { userId: user.id },
       select: { balance: true },
     }),
-    prisma.transaction.findMany({
-      where: { userId: user.id, status: "COMPLETED", type: "EXPENSE" },
-      include: { category: true },
-    }),
-    prisma.budget.findMany({
-      where: { userId: user.id },
-      orderBy: [{ year: "desc" }, { month: "desc" }],
-      take: 4,
-    }),
     prisma.budget.count({
       where: { userId: user.id, month: currentMonth, year: currentYear },
     }),
     getActiveSubscription(user.id),
+    getAuthorizedAdvancedDashboard(user.id, user.currency, now),
   ]);
 
   const currentPlan = activeSubResult.ok ? activeSubResult.plan : null;
@@ -71,6 +64,7 @@ export default async function Dashboard() {
   const canAdvancedAnalytics = Boolean(
     entitlements?.implemented.advancedAnalytics
   );
+  const canAdvancedDashboard = advancedDashboardResult.ok;
 
   const income = Number(
     totals.find((x) => x.type === "INCOME")?._sum.amount || 0
@@ -87,53 +81,6 @@ export default async function Dashboard() {
       style: "currency",
       currency: user.currency,
     }).format(n);
-
-  // Automatic expense breakdown by category
-  const categoryTotalsMap = new Map<string, number>();
-  for (const tx of expensesWithCategory) {
-    const label = tx.category?.name || "Uncategorized";
-    categoryTotalsMap.set(
-      label,
-      (categoryTotalsMap.get(label) || 0) + Number(tx.amount)
-    );
-  }
-  const categoryBreakdown = Array.from(categoryTotalsMap.entries())
-    .map(([name, amount]) => ({
-      name,
-      amount,
-      percent: expenses > 0 ? Math.round((amount / expenses) * 100) : 0,
-    }))
-    .sort((a, b) => b.amount - a.amount)
-    .slice(0, 5);
-
-  // Automatic budget spent computation from monthly expenses
-  const computedBudgets = budgets.map((b) => {
-    const monthExpenses = expensesWithCategory.filter((tx) => {
-      const d = tx.occurredAt;
-      return d.getFullYear() === b.year && d.getMonth() + 1 === b.month;
-    });
-    const matched = monthExpenses.filter(
-      (tx) =>
-        tx.category?.name.toLowerCase() === b.name.toLowerCase()
-    );
-    const autoSpent = (matched.length > 0 ? matched : monthExpenses).reduce(
-      (sum, tx) => sum + Number(tx.amount),
-      0
-    );
-    const spent = Math.max(Number(b.spent), autoSpent);
-    const limit = Number(b.amount);
-    const pct = limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 0;
-    return {
-      id: b.id,
-      name: b.name,
-      month: b.month,
-      year: b.year,
-      spent,
-      limit,
-      pct,
-      over: spent > limit,
-    };
-  });
 
   const currencySymbol =
     new Intl.NumberFormat("en-US", {
@@ -205,21 +152,17 @@ export default async function Dashboard() {
                 <span>
                   Financial accounts:{" "}
                   <strong className="text-slate-950">
-                    {accounts.length}/
-                    {currentPlan?.maxAccounts === null ||
-                    currentPlan?.maxAccounts === undefined
-                      ? "∞"
-                      : currentPlan.maxAccounts}
+                    {currentPlan
+                      ? `${accounts.length}/${currentPlan.maxAccounts === null ? "∞" : currentPlan.maxAccounts}`
+                      : `${accounts.length} (Locked)`}
                   </strong>
                 </span>
                 <span>
                   Monthly budgets ({currentMonth}/{currentYear}):{" "}
                   <strong className="text-slate-950">
-                    {currentMonthBudgetCount}/
-                    {currentPlan?.maxMonthlyBudgets === null ||
-                    currentPlan?.maxMonthlyBudgets === undefined
-                      ? "∞"
-                      : currentPlan.maxMonthlyBudgets}
+                    {currentPlan
+                      ? `${currentMonthBudgetCount}/${currentPlan.maxMonthlyBudgets === null ? "∞" : currentPlan.maxMonthlyBudgets}`
+                      : `${currentMonthBudgetCount} (Locked)`}
                   </strong>
                 </span>
               </div>
@@ -227,13 +170,21 @@ export default async function Dashboard() {
 
             <div className="flex flex-wrap items-center gap-2.5">
               {canCsvExport ? (
-                <a
-                  href="/api/exports/csv"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Export CSV
-                </a>
+                <>
+                  <Link
+                    href="/reports"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3.5 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
+                  >
+                    Monthly Reports
+                  </Link>
+                  <a
+                    href="/api/exports/csv"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export Transactions CSV
+                  </a>
+                </>
               ) : (
                 <Link
                   href="/pricing"
@@ -369,112 +320,43 @@ export default async function Dashboard() {
         </Reveal>
       </section>
 
-      {/* Automated Insights: Spending Breakdown & Active Budgets */}
-      <section className="grid gap-6 lg:grid-cols-2">
+      {/* Advanced Dashboard (Plus, Pro & Business) or Upgrade Prompt (Free / Expired) */}
+      {canAdvancedDashboard ? (
         <Reveal delay={80}>
-          <div className="h-full rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 font-bold text-slate-900">
-                <PieChart className="h-4 w-4 text-indigo-600" />
-                Spending by Category
-              </h2>
-              <Link
-                href="/transactions"
-                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-              >
-                Details
-              </Link>
-            </div>
-
-            {categoryBreakdown.length === 0 ? (
-              <p className="py-10 text-center text-sm text-slate-500">
-                Record an expense to see automatic category analytics.
-              </p>
-            ) : (
-              <div className="mt-5 space-y-4">
-                {categoryBreakdown.map((item) => (
-                  <div key={item.name}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-700">
-                        {item.name}
-                      </span>
-                      <span className="text-slate-500">
-                        {money(item.amount)} ({item.percent}%)
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-violet-500 transition-all duration-700"
-                        style={{ width: `${Math.max(4, item.percent)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <AdvancedDashboardSection data={advancedDashboardResult.data} />
         </Reveal>
-
-        <Reveal delay={140}>
-          <div className="h-full rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-900">
-                Automatic Budget Health
-              </h2>
-              <Link
-                href="/budgets"
-                className="text-xs font-semibold text-indigo-600 hover:text-indigo-700"
-              >
-                Manage budgets
-              </Link>
-            </div>
-
-            {computedBudgets.length === 0 ? (
-              <p className="py-10 text-center text-sm text-slate-500">
-                No budgets yet. Create a monthly budget to track limits automatically.
-              </p>
-            ) : (
-              <div className="mt-5 space-y-4">
-                {computedBudgets.map((b) => (
-                  <div key={b.id}>
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-slate-800">
-                        {b.name}{" "}
-                        <span className="font-normal text-slate-400">
-                          ({b.month}/{b.year})
-                        </span>
-                      </span>
-                      <span
-                        className={`font-semibold ${
-                          b.over
-                            ? "text-rose-600"
-                            : b.pct >= 80
-                              ? "text-amber-600"
-                              : "text-emerald-600"
-                        }`}
-                      >
-                        {money(b.spent)} / {money(b.limit)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                      <div
-                        className={`h-full rounded-full transition-all duration-700 ${
-                          b.over
-                            ? "bg-rose-500"
-                            : b.pct >= 80
-                              ? "bg-amber-500"
-                              : "bg-emerald-500"
-                        }`}
-                        style={{ width: `${b.pct}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+      ) : (
+        <Reveal delay={80}>
+          <section className="rounded-2xl border border-indigo-200/80 bg-gradient-to-br from-indigo-50/70 via-white to-violet-50/50 p-6 shadow-xs">
+            <div className="flex flex-col items-start justify-between gap-5 sm:flex-row sm:items-center">
+              <div className="max-w-2xl">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100/80 px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider text-indigo-700">
+                  <Lock className="h-3 w-3" />
+                  Advanced Dashboard · Plus, Pro &amp; Business
+                </span>
+                <h2 className="mt-2.5 flex items-center gap-2 text-lg font-extrabold text-slate-950">
+                  <PieChart className="h-5 w-5 text-indigo-600" />
+                  Unlock Deeper Monthly Cash-Flow Insights
+                </h2>
+                <p className="mt-1.5 text-sm leading-6 text-slate-600">
+                  {!activeSubResult.ok
+                    ? activeSubResult.error
+                    : "Upgrade to Plus, Pro, or Business to unlock 6-month income vs. expense trends, month-over-month performance comparisons, category spending breakdowns, savings rate tracking, and monthly budget utilization with remaining balances."}
+                </p>
               </div>
-            )}
-          </div>
+              <div className="flex shrink-0 flex-wrap gap-2.5">
+                <Link
+                  href="/pricing"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-indigo-700"
+                >
+                  Upgrade to Plus
+                  <ArrowRight className="h-4 w-4" />
+                </Link>
+              </div>
+            </div>
+          </section>
         </Reveal>
-      </section>
+      )}
 
       {/* Recent Transactions */}
       <Reveal delay={160}>

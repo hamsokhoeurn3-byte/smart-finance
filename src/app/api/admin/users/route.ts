@@ -60,13 +60,15 @@ export async function GET(req: Request) {
         currency: true,
         createdAt: true,
         subscriptions: {
-          where: { status: { in: ["ACTIVE", "PENDING_APPROVAL"] } },
           orderBy: { createdAt: "desc" },
-          take: 1,
+          take: 5,
           select: {
+            id: true,
             status: true,
             billingInterval: true,
-            plan: { select: { name: true, slug: true } },
+            expiresAt: true,
+            grantType: true,
+            plan: { select: { id: true, name: true, slug: true } },
           },
         },
         _count: {
@@ -77,22 +79,35 @@ export async function GET(req: Request) {
   ]);
 
   return NextResponse.json({
-    users: users.map((u) => ({
-      id: u.id,
-      name: u.name,
-      email: u.email,
-      role: u.role,
-      status: u.status,
-      suspendedAt: u.suspendedAt,
-      currency: u.currency,
-      createdAt: u.createdAt,
-      currentPlan: u.subscriptions[0]?.plan.name ?? "None",
-      currentPlanSlug: u.subscriptions[0]?.plan.slug ?? null,
-      subscriptionStatus: u.subscriptions[0]?.status ?? "NONE",
-      accountCount: u._count.accounts,
-      transactionCount: u._count.transactions,
-      budgetCount: u._count.budgets,
-    })),
+    users: users.map((u) => {
+      const primarySub =
+        u.subscriptions.find((s) => s.status === "ACTIVE") ??
+        u.subscriptions[0] ??
+        null;
+      return {
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        status: u.status,
+        suspendedAt: u.suspendedAt,
+        currency: u.currency,
+        createdAt: u.createdAt,
+        subscriptionId: primarySub?.id ?? null,
+        currentPlanId: primarySub?.plan.id ?? null,
+        currentPlan: primarySub?.plan.name ?? "None",
+        currentPlanSlug: primarySub?.plan.slug ?? null,
+        subscriptionStatus: primarySub?.status ?? "NONE",
+        billingInterval: primarySub?.billingInterval ?? null,
+        subscriptionExpiresAt: primarySub?.expiresAt
+          ? primarySub.expiresAt.toISOString()
+          : null,
+        grantType: primarySub?.grantType ?? null,
+        accountCount: u._count.accounts,
+        transactionCount: u._count.transactions,
+        budgetCount: u._count.budgets,
+      };
+    }),
     pagination: {
       page,
       limit,

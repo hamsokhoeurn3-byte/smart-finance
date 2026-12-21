@@ -81,6 +81,10 @@ model user {
   payments            Payment[]
   subscriptionHistory SubscriptionHistory[]
   adminAuditLogs      AdminAuditLog[]
+  ownedBusinesses     Business[]            @relation("BusinessOwner")
+  businessMemberships BusinessMember[]
+  businessAuditLogs   BusinessAuditLog[]
+  stockMovements      StockMovement[]
 
   @@index([status], map: "User_status_idx")
 }
@@ -300,4 +304,239 @@ enum user_role {
 enum user_status {
   ACTIVE
   SUSPENDED
+}
+
+// ============================================================================
+// BUSINESS WORKSPACE — PHASE 1 FOUNDATION (Cambodia Grocery / Mini-Mart)
+// Completely isolated from Personal Finance (account, transaction, budget).
+// ============================================================================
+
+enum BusinessStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum BusinessCurrency {
+  USD
+  KHR
+}
+
+enum BusinessMemberRole {
+  OWNER
+  MANAGER
+  CASHIER
+  STOCK_CLERK
+}
+
+enum BusinessMemberStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+}
+
+enum BusinessAccountType {
+  CASH
+  BANK
+  WALLET
+}
+
+enum BusinessAccountStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+model Business {
+  id                  String             @id @default(cuid())
+  ownerId             String             @db.VarChar(191)
+  name                String             @db.VarChar(120)
+  status              BusinessStatus     @default(ACTIVE)
+  baseCurrency        BusinessCurrency   @default(USD)
+  defaultExchangeRate Decimal            @default(4100.00) @db.Decimal(10, 2)
+  khrRoundingUnit     Int                @default(100)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  owner               user               @relation("BusinessOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  members             BusinessMember[]
+  accounts            BusinessAccount[]
+  auditLogs           BusinessAuditLog[]
+  productCategories   ProductCategory[]
+  products            Product[]
+  stockMovements      StockMovement[]
+
+  @@index([ownerId], map: "Business_ownerId_idx")
+  @@index([status], map: "Business_status_idx")
+}
+
+model BusinessMember {
+  id         String               @id @default(cuid())
+  businessId String               @db.VarChar(191)
+  userId     String               @db.VarChar(191)
+  role       BusinessMemberRole   @default(CASHIER)
+  status     BusinessMemberStatus @default(ACTIVE)
+  createdAt  DateTime             @default(now())
+  updatedAt  DateTime             @updatedAt
+  business   Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       user                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, userId], map: "BusinessMember_businessId_userId_key")
+  @@index([userId, status], map: "BusinessMember_userId_status_idx")
+  @@index([businessId, role], map: "BusinessMember_businessId_role_idx")
+}
+
+model BusinessAccount {
+  id         String                @id @default(cuid())
+  businessId String                @db.VarChar(191)
+  name       String                @db.VarChar(100)
+  type       BusinessAccountType   @default(CASH)
+  currency   BusinessCurrency      @default(USD)
+  balance    Decimal               @default(0.00) @db.Decimal(14, 2)
+  status     BusinessAccountStatus @default(ACTIVE)
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  business   Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, name], map: "BusinessAccount_businessId_name_key")
+  @@index([businessId, status], map: "BusinessAccount_businessId_status_idx")
+}
+
+model BusinessAuditLog {
+  id           String   @id @default(cuid())
+  businessId   String   @db.VarChar(191)
+  actorId      String?  @db.VarChar(191)
+  action       String   @db.VarChar(80)
+  targetType   String   @db.VarChar(50)
+  targetId     String?  @db.VarChar(191)
+  summary      String   @db.VarChar(255)
+  metadataJson String?  @db.LongText
+  createdAt    DateTime @default(now())
+  business     Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  actor        user?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt], map: "BusinessAuditLog_businessId_createdAt_idx")
+  @@index([actorId], map: "BusinessAuditLog_actorId_idx")
+}
+
+// ============================================================================
+// BUSINESS WORKSPACE — PHASE 2: PRODUCTS & INVENTORY
+// Composite FKs enforce strict per-business isolation at the MySQL InnoDB level.
+// ============================================================================
+
+enum ProductCategoryStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ProductUnit {
+  PIECE
+  BOTTLE
+  BOX
+  PACK
+  KG
+  G
+  LITER
+  CARTON
+  BAG
+}
+
+enum ProductStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum StockMovementType {
+  INITIAL_STOCK
+  STOCK_IN
+  STOCK_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  RETURN_IN
+  PURCHASE_IN
+  SALE_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+model ProductCategory {
+  id          String                @id @default(cuid())
+  businessId  String                @db.VarChar(191)
+  name        String                @db.VarChar(100)
+  description String?               @db.VarChar(255)
+  status      ProductCategoryStatus @default(ACTIVE)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  business    Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  products    Product[]
+
+  @@unique([businessId, id], map: "ProductCategory_businessId_id_key")
+  @@unique([businessId, name], map: "ProductCategory_businessId_name_key")
+  @@index([businessId, status], map: "ProductCategory_businessId_status_idx")
+}
+
+model Product {
+  id              String           @id @default(cuid())
+  businessId      String           @db.VarChar(191)
+  categoryId      String?          @db.VarChar(191)
+  name            String           @db.VarChar(150)
+  sku             String?          @db.VarChar(64)
+  barcode         String?          @db.VarChar(64)
+  description     String?          @db.VarChar(500)
+  brand           String?          @db.VarChar(100)
+  unit            ProductUnit      @default(PIECE)
+  costCurrency    BusinessCurrency @default(USD)
+  purchaseCost    Decimal          @default(0.00) @db.Decimal(14, 2)
+  averageCostBase Decimal          @default(0.0000) @db.Decimal(14, 4)
+  sellingCurrency BusinessCurrency @default(USD)
+  sellingPrice    Decimal          @default(0.00) @db.Decimal(14, 2)
+  stockQty        Decimal          @default(0.000) @db.Decimal(14, 3)
+  minStock        Decimal          @default(0.000) @db.Decimal(14, 3)
+  maxStock        Decimal?         @db.Decimal(14, 3)
+  imageUrl        String?          @db.VarChar(500)
+  status          ProductStatus    @default(ACTIVE)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  business        Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  category        ProductCategory? @relation(fields: [businessId, categoryId], references: [businessId, id], onDelete: Restrict)
+  stockMovements  StockMovement[]
+
+  @@unique([businessId, id], map: "Product_businessId_id_key")
+  @@unique([businessId, sku], map: "Product_businessId_sku_key")
+  @@unique([businessId, barcode], map: "Product_businessId_barcode_key")
+  @@index([businessId, status], map: "Product_businessId_status_idx")
+  @@index([businessId, categoryId], map: "Product_businessId_categoryId_idx")
+  @@index([businessId, name], map: "Product_businessId_name_idx")
+}
+
+model StockMovement {
+  id                  String            @id @default(cuid())
+  businessId          String            @db.VarChar(191)
+  productId           String            @db.VarChar(191)
+  locationCode        String            @default("MAIN") @db.VarChar(40)
+  movementType        StockMovementType
+  quantity            Decimal           @db.Decimal(14, 3)
+  quantityDelta       Decimal           @db.Decimal(14, 3)
+  previousQty         Decimal           @db.Decimal(14, 3)
+  newQty              Decimal           @db.Decimal(14, 3)
+  originalCurrency    BusinessCurrency  @default(USD)
+  unitCostOriginal    Decimal           @db.Decimal(14, 4)
+  exchangeRateUsed    Decimal           @default(1.00) @db.Decimal(10, 2)
+  unitCostBase        Decimal           @db.Decimal(14, 4)
+  totalCostBase       Decimal           @db.Decimal(14, 4)
+  previousAvgCostBase Decimal           @db.Decimal(14, 4)
+  newAvgCostBase      Decimal           @db.Decimal(14, 4)
+  sourceType          String?           @db.VarChar(40)
+  sourceId            String?           @db.VarChar(191)
+  reason              String            @db.VarChar(255)
+  actorId             String?           @db.VarChar(191)
+  idempotencyKey      String?           @db.VarChar(100)
+  createdAt           DateTime          @default(now())
+  business            Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product             Product           @relation(fields: [businessId, productId], references: [businessId, id], onDelete: Restrict)
+  actor               user?             @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@unique([businessId, idempotencyKey], map: "StockMovement_businessId_idempotencyKey_key")
+  @@index([businessId, productId, createdAt], map: "StockMovement_businessId_productId_createdAt_idx")
+  @@index([businessId, createdAt], map: "StockMovement_businessId_createdAt_idx")
+  @@index([actorId], map: "StockMovement_actorId_idx")
 }
